@@ -6,10 +6,10 @@ from typing import List, Optional, Union, Iterable, Callable, Any
 
 from pjplan.utils import GREY, RED, PINK, YELLOW, TEAL, BLUE, TextTable
 
-EMPTY_TASK_ID = sys.maxsize
+_EMPTY_TASK_ID = sys.maxsize
 
 
-def _to_list(val: Union['Task', Iterable['Task']]) -> List['Task']:
+def _to_list(val: Optional[Union['Task', Iterable['Task']]]) -> List['Task']:
     if val is None:
         return []
     elif type(val) is Task:
@@ -20,8 +20,8 @@ def _to_list(val: Union['Task', Iterable['Task']]) -> List['Task']:
         raise RuntimeError("Unsupported type", type(val))
 
 
-def _find_root(task: 'Task'):
-    if task.parent is not None:
+def _find_root(task: Optional['Task']) -> Optional[Task]:
+    if task and task.parent:
         return _find_root(task.parent)
     return task
 
@@ -91,7 +91,7 @@ class _Repr:
 
     @staticmethod
     def __get_linked_task_id(task: 'Task', linked_task: 'Task'):
-        if linked_task is None or linked_task.id == EMPTY_TASK_ID:
+        if linked_task is None or linked_task.id == _EMPTY_TASK_ID:
             return ''
         external = linked_task.wbs != task.wbs
         return f"{linked_task.id}{'(external)' if external else ''}"
@@ -694,7 +694,7 @@ class Task:
     @property
     def parent(self) -> Optional['Task']:
         """Parent task"""
-        if self.__parent is None or self.__parent.id == EMPTY_TASK_ID:
+        if self.__parent is None or self.__parent.id == _EMPTY_TASK_ID:
             return None
         return self.__parent
 
@@ -748,7 +748,7 @@ class Task:
 
     def __get_all_parents(self) -> List['Task']:
         def get_parent(t):
-            if t is not None and t.id != EMPTY_TASK_ID:
+            if t is not None and t.id != _EMPTY_TASK_ID:
                 yield t
                 yield from get_parent(t.parent)
 

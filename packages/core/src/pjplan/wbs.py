@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional, Union, Iterable, Callable, Any, Dict
 
 from pjplan.alg.critical_path import CriticalPathCalculator
-from pjplan.task import Task, EMPTY_TASK_ID, _ChildrenList, _ImmutableTaskList, _to_list, _Repr
+from pjplan.task import Task, _EMPTY_TASK_ID, _ChildrenList, _ImmutableTaskList, _to_list, _Repr
 
 
 class WBS:
@@ -15,7 +15,7 @@ class WBS:
         :param tasks: list of tasks. New WBS will contain clones of this tasks
         :param kwargs: any additional WBS arguments
         """
-        self.__root = Task(EMPTY_TASK_ID, **kwargs)
+        self.__root = Task(__EMPTY_TASK_ID, **kwargs)
         self.__root._attach(self)
 
         if tasks:

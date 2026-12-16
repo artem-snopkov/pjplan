@@ -480,11 +480,11 @@ class BackwardScheduler(IScheduler):
             if len(t.children) > 0:
                 t.start = t.end = t.estimate = t.spent = None
 
-    def calc(self, project: WBS) -> Schedule:
-        _validate_graph_isolation(project)
-        _check_loops(project)
+    def calc(self, wbs: WBS) -> Schedule:
+        _validate_graph_isolation(wbs)
+        _check_loops(wbs)
 
-        backward = project.clone()
+        backward = wbs.clone()
         self.__prepare_tasks(backward)
 
         backward_resource_usage = _ResourceUsage()

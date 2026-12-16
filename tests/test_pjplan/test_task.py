@@ -3,7 +3,7 @@ from unittest import TestCase
 
 from pjplan import Task
 # noinspection PyProtectedMember
-from pjplan.task import _ImmutableTaskList
+from pjplan import _ImmutableTaskList
 
 
 class TaskCreateTestCase(TestCase):
