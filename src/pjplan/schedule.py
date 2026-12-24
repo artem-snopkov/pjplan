@@ -169,12 +169,14 @@ class ForwardScheduler(IScheduler):
             start: datetime = None,
             resources: List[IResource] = None,
             balance_resources: bool = True,
-            default_estimate: int = 0
+            default_estimate: int = 0,
+            now: datetime = None
     ):
-        self.__start = start if start is not None else datetime.now()
+        self.__start = start if start is not None else (now if now is not None else datetime.now())
         self.__resources = {} if resources is None else {r.name: r for r in resources}
         self.__balance_resources = balance_resources
         self.__default_estimate = default_estimate
+        self.__now = now
 
     def __get_resource_nearest_available_date(
             self,
@@ -242,18 +244,19 @@ class ForwardScheduler(IScheduler):
             _task: Task,
             min_date: datetime,
             resource_usage: _ResourceUsage,
-            calculated: List[int]
+            calculated: List[int],
+            now: datetime
     ):
         if _task.id in calculated:
             return
 
         for pred in _task.predecessors:
-            self.__forward_pass(pred, min_date, resource_usage, calculated)
+            self.__forward_pass(pred, min_date, resource_usage, calculated, now)
 
         max_predecessor_ends = max([t.end for t in _task.predecessors if t.end is not None] + [min_date])
 
         for ch in _task.children:
-            self.__forward_pass(ch, max_predecessor_ends, resource_usage, calculated)
+            self.__forward_pass(ch, max_predecessor_ends, resource_usage, calculated, now)
 
         resource = self.__resources.setdefault(_task.resource, Resource(_task.resource))
 
@@ -267,7 +270,7 @@ class ForwardScheduler(IScheduler):
             if _task.start is None:
                 if is_leaf:
                     task_min_start = _task.min_start or datetime(1970, 1, 1)
-                    _task.start = max(max_predecessor_ends, datetime.now(), task_min_start)
+                    _task.start = max(max_predecessor_ends, now, task_min_start)
                     _task.start = self.__get_resource_nearest_available_date(
                         resource, resource_usage, _task.start, _task
                     )
@@ -292,12 +295,12 @@ class ForwardScheduler(IScheduler):
             if _task.end is None:
                 if is_leaf:
                     left_hours = max(_task.estimate - _task.spent, 0)
-                    start = max(_task.start, datetime.now())
+                    start = max(_task.start, now)
                     _task.end = max(
                         self.__shift_by_resource_usage_and_calendar(
                             resource, resource_usage, start, _task, left_hours
                         ),
-                        datetime.now()
+                        now
                     )
                 else:
                     _task.end = max([t.end for t in _task.children if t.end is not None])
@@ -305,9 +308,11 @@ class ForwardScheduler(IScheduler):
         calculated.append(_task.id)
 
     def calc(self, wbs: WBS) -> Schedule:
+        now = self.__now if self.__now is not None else datetime.now()
+
         _validate_graph_isolation(wbs)
         _check_loops(wbs)
-        self.__check_no_end_dates_in_future(wbs)
+        self.__check_no_end_dates_in_future(wbs, now)
 
         forward = wbs.clone()
         self.__prepare_tasks(forward)
@@ -315,7 +320,7 @@ class ForwardScheduler(IScheduler):
         forward_resource_usage = _ResourceUsage()
         calculated = []
         for t in forward.roots:
-            self.__forward_pass(t, self.__start, forward_resource_usage, calculated)
+            self.__forward_pass(t, self.__start, forward_resource_usage, calculated, now)
 
         return Schedule(
             forward,
@@ -324,8 +329,7 @@ class ForwardScheduler(IScheduler):
         )
 
     @staticmethod
-    def __check_no_end_dates_in_future(project: WBS):
-        now = datetime.now()
+    def __check_no_end_dates_in_future(project: WBS, now: datetime):
         for t in project.tasks:
             if t.end is not None and t.end > now:
                 raise RuntimeError(f"Task {t.id} has end date in future. Can't schedule this task.")
@@ -343,9 +347,10 @@ class BackwardScheduler(IScheduler):
             end: datetime = None,
             resources: List[IResource] = None,
             balance_resources: bool = True,
-            default_estimate: int = 0
+            default_estimate: int = 0,
+            now: datetime = None
     ):
-        self.__end = end if end is not None else datetime.now()
+        self.__end = end if end is not None else (now if now is not None else datetime.now())
         self.__resources = {} if resources is None else {r.name: r for r in resources}
         self.__balance_resources = balance_resources
         self.__default_estimate = default_estimate
