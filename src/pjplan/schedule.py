@@ -2,7 +2,7 @@ import dataclasses
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import List, Set, Callable
+from typing import List, Set, Callable, Any, Dict, Optional
 
 from pjplan import Task, WBS, IResource, Resource
 from pjplan.utils import TextTable, GREEN, YELLOW, GREY, RED
@@ -62,6 +62,18 @@ class ResourceUsageReport:
 
     def __init__(self, rows: List[ResourceUsageRow]):
         self.__rows = rows
+        self.__reserved: Optional[Dict[Any, List[float]]] = self.__index(rows)
+
+    @staticmethod
+    def __index(rows: List[ResourceUsageRow]) -> Optional[Dict[Any, List[float]]]:
+        """Units grouped by (resource, date). None, if resource is not hashable"""
+        res = {}
+        for item in rows:
+            try:
+                res.setdefault((item.resource, item.date), []).append(item.units)
+            except TypeError:
+                return None
+        return res
 
     def rows(self, _filter: Callable[[ResourceUsageRow], bool] = None) -> List[ResourceUsageRow]:
         return [dataclasses.replace(r)
@@ -69,10 +81,17 @@ class ResourceUsageReport:
                 if _filter is None or _filter(r)]
 
     def reserved(self, resource: IResource, date: datetime) -> float:
-        units = [item.units
-                 for item in self.__rows
-                 if item.resource == resource and item.date == date]
+        units = None
+        if self.__reserved is not None:
+            try:
+                units = self.__reserved.get((resource, date), ())
+            except TypeError:
+                pass
 
+        if units is None:
+            units = [item.units for item in self.__rows if item.resource == resource and item.date == date]
+
+        # Units are summed by the same sum() as the linear search above, so both give exactly the same float
         return sum(units, 0)
 
     def __repr__(self):
@@ -114,6 +133,10 @@ class _ResourceUsage:
 
     def __init__(self):
         self.rows: List[ResourceUsageRow] = []
+        # Units grouped by (resource, day) and by (resource, day, task).
+        # Both are None, if resources or tasks are not hashable: rows are scanned linearly in that case
+        self.__reserved: Optional[Dict[Any, List[float]]] = {}
+        self.__reserved_by_task: Optional[Dict[Any, List[float]]] = {}
 
     @staticmethod
     def __get_key(date: datetime):
@@ -121,19 +144,33 @@ class _ResourceUsage:
 
     def reserve(self, resource: IResource, date: datetime, task: Task, units: float) -> float:
         self.rows.append(ResourceUsageRow(resource, self.__get_key(date), task, units))
+        if self.__reserved is not None:
+            try:
+                day = date.toordinal()
+                self.__reserved.setdefault((resource, day), []).append(units)
+                self.__reserved_by_task.setdefault((resource, day, task), []).append(units)
+            except TypeError:
+                self.__reserved = self.__reserved_by_task = None
         resource.reserve(date, task, units)
         return units
 
     def reserved(self, resource: IResource, date: datetime, task: Task = None) -> float:
-        if task is None:
-            units = [item.units
-                     for item in self.rows
-                     if item.resource == resource and item.date == self.__get_key(date)]
-        else:
-            units = [item.units
-                     for item in self.rows
-                     if item.resource == resource and item.date == self.__get_key(date) and item.task == task]
+        units = None
+        if self.__reserved is not None:
+            try:
+                if task is None:
+                    units = self.__reserved.get((resource, date.toordinal()), ())
+                else:
+                    units = self.__reserved_by_task.get((resource, date.toordinal(), task), ())
+            except TypeError:
+                pass
 
+        if units is None:
+            day = self.__get_key(date)
+            units = [item.units for item in self.rows
+                     if item.resource == resource and item.date == day and (task is None or item.task == task)]
+
+        # Units are summed by the same sum() as the linear search above, so both give exactly the same float
         return sum(units, 0)
 
 
