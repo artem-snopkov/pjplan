@@ -667,6 +667,33 @@ class Task:
         for ch in self.children:
             ch._attach(wbs)
 
+    def _set_relations(
+            self,
+            parent: Optional['Task'],
+            children: List['Task'],
+            predecessors: List['Task'],
+            successors: List['Task']
+    ):
+        """
+        Sets all relations at once. For WBS cloning only: no checks, linked tasks are not changed
+        """
+        self.__parent = parent
+        self.__children = children
+        self.__predecessors = predecessors
+        self.__successors = successors
+
+    def _link_predecessor(self, task: 'Task'):
+        """
+        Adds task to predecessors of this task only. For WBS cloning only
+        """
+        self.__predecessors.append(task)
+
+    def _link_successor(self, task: 'Task'):
+        """
+        Adds task to successors of this task only. For WBS cloning only
+        """
+        self.__successors.append(task)
+
     @property
     def id(self) -> Union[int, str]:
         return self.__id

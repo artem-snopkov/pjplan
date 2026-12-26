@@ -1,8 +1,31 @@
 from datetime import datetime
-from typing import Optional, Union, Iterable, Callable, Any, Dict
+from typing import Optional, Union, Iterable, Callable, Any, Dict, List
 
 from pjplan.alg.critical_path import CriticalPathCalculator
 from pjplan.task import Task, EMPTY_TASK_ID, _ChildrenList, _ImmutableTaskList, _to_list, _Repr
+
+
+def _in_setters_order(tasks: List[Task], position: Dict[Any, int], i: int) -> List[Task]:
+    """
+    The order that the relation setters gave to the tasks linked to a task number i in the cloning order:
+    a task of another WBS and a task processed before keep their places, a task processed after takes
+    the last place. If such a task is listed twice, only its first occurrence is removed and nothing
+    takes the last place
+    """
+    later = {}
+    for task in tasks:
+        if position.get(task.id, -1) > i:
+            later[id(task)] = later.get(id(task), 0) + 1
+
+    res = []
+    removed = set()
+    for task in tasks:
+        if id(task) in later and id(task) not in removed:
+            removed.add(id(task))
+        else:
+            res.append(task)
+
+    return res + sorted((task for task in tasks if later.get(id(task)) == 1), key=lambda task: position[task.id])
 
 
 class WBS:
@@ -109,7 +132,9 @@ class WBS:
     def __exit__(self, exc_type, exc_val, exc_tb):
         pass
 
-    def __clone_tasks(self, roots: Iterable[Task]) -> Dict[int, Task]:
+    # noinspection PyProtectedMember
+    def __clone_tasks(self, roots: Iterable[Task], new_wbs: 'WBS') -> Dict[int, Task]:
+        roots = list(roots)
         all_tasks_list = []
         for r in roots:
             all_tasks_list.append(r)
@@ -129,21 +154,54 @@ class WBS:
                 if sc.wbs != self:
                     cloned_tasks.setdefault(sc.id, sc)
 
+        # Relations of the copies are set at once. Before, they were set by the setters, which check the whole
+        # tree for every link and made cloning quadratic. The result is the same as the setters gave
+        position = {task.id: i for i, task in enumerate(all_tasks.values())}
+
+        # Roots of the copy become children of the root of the new WBS. A root listed twice takes the last place
+        new_root = new_wbs._root()
+        new_children: List[Task] = []
+        root_ids = set()
+        for r in reversed(roots):
+            if r.id not in root_ids:
+                root_ids.add(r.id)
+                new_children.append(cloned_tasks[r.id])
+        new_children.reverse()
+
         for t in all_tasks.values():
             c = cloned_tasks[t.id]
-            c.parent = cloned_tasks.get(all_tasks[t.id].parent.id) if all_tasks[t.id].parent else None
-            c.children = [cloned_tasks[ch.id] for ch in all_tasks[t.id].children]
-            c.predecessors = [cloned_tasks[ch.id] for ch in all_tasks[t.id].predecessors if ch.id in cloned_tasks]
-            c.successors = [cloned_tasks[ch.id] for ch in all_tasks[t.id].successors if ch.id in cloned_tasks]
+            i = position[t.id]
+            predecessors = [cloned_tasks[pr.id] for pr in t.predecessors if pr.id in cloned_tasks]
+            successors = [cloned_tasks[sc.id] for sc in t.successors if sc.id in cloned_tasks]
+
+            # Tasks of other WBS are linked to the copy, as the setters did: once, even if listed twice
+            linked = set()
+            for pr in predecessors:
+                if pr.id not in all_tasks and id(pr) not in linked:
+                    linked.add(id(pr))
+                    pr._link_successor(c)
+            linked = set()
+            for sc in successors:
+                if sc.id not in all_tasks and id(sc) not in linked:
+                    linked.add(id(sc))
+                    sc._link_predecessor(c)
+
+            c._set_relations(
+                new_root if t.id in root_ids else (cloned_tasks.get(t.parent.id) if t.parent else None),
+                [cloned_tasks[ch.id] for ch in t.children if ch.id not in root_ids],
+                _in_setters_order(predecessors, position, i),
+                _in_setters_order(successors, position, i),
+            )
+
+        new_root._set_relations(None, new_children, [], [])
+        for c in new_children:
+            c._attach(new_wbs)
 
         return cloned_tasks
 
     def __clone(self, roots: Iterable[Task]) -> 'WBS':
-
-        cloned_tasks = self.__clone_tasks(roots)
-
         cloned_project = WBS()
-        cloned_project.roots = [cloned_tasks[r.id] for r in roots]
+        self.__clone_tasks(roots, cloned_project)
 
         for k in self.__dict__.keys():
             if not k.startswith('_'):
