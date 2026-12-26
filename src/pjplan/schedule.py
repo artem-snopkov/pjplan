@@ -281,7 +281,7 @@ class ForwardScheduler(IScheduler):
             _task: Task,
             min_date: datetime,
             resource_usage: _ResourceUsage,
-            calculated: List[int],
+            calculated: Set[int],
             now: datetime
     ):
         if _task.id in calculated:
@@ -295,7 +295,10 @@ class ForwardScheduler(IScheduler):
         for ch in _task.children:
             self.__forward_pass(ch, max_predecessor_ends, resource_usage, calculated, now)
 
-        resource = self.__resources.setdefault(_task.resource, Resource(_task.resource))
+        if _task.resource not in self.__resources:
+            self.__resources[_task.resource] = Resource(_task.resource)
+
+        resource = self.__resources[_task.resource]
 
         is_leaf = len(_task.children) == 0
 
@@ -342,7 +345,7 @@ class ForwardScheduler(IScheduler):
                 else:
                     _task.end = max([t.end for t in _task.children if t.end is not None])
 
-        calculated.append(_task.id)
+        calculated.add(_task.id)
 
     def calc(self, wbs: WBS) -> Schedule:
         now = self.__now if self.__now is not None else datetime.now()
@@ -355,7 +358,7 @@ class ForwardScheduler(IScheduler):
         self.__prepare_tasks(forward)
 
         forward_resource_usage = _ResourceUsage()
-        calculated = []
+        calculated = set()
         for t in forward.roots:
             self.__forward_pass(t, self.__start, forward_resource_usage, calculated, now)
 
@@ -456,7 +459,7 @@ class BackwardScheduler(IScheduler):
             _task: Task,
             min_date: datetime,
             resource_usage: _ResourceUsage,
-            calculated: List[int]
+            calculated: Set[int]
     ):
         if _task.id in calculated:
             return
@@ -469,7 +472,9 @@ class BackwardScheduler(IScheduler):
         for ch in reversed(_task.children):
             self.__backward_pass(ch, min_successor_starts, resource_usage, calculated)
 
-        resource = self.__resources.setdefault(_task.resource, Resource(_task.resource))
+        if _task.resource not in self.__resources:
+            self.__resources[_task.resource] = Resource(_task.resource)
+        resource = self.__resources[_task.resource]
 
         is_leaf = len(_task.children) == 0
 
@@ -514,7 +519,7 @@ class BackwardScheduler(IScheduler):
             else:
                 _task.start = min([t.start for t in _task.children if t.start is not None])
 
-        calculated.append(_task.id)
+        calculated.add(_task.id)
 
     @staticmethod
     def __prepare_tasks(project: WBS):
@@ -532,7 +537,7 @@ class BackwardScheduler(IScheduler):
         backward_resource_usage = _ResourceUsage()
         backward_roots = backward.roots
 
-        calculated = []
+        calculated = set()
         for i in range(len(backward_roots) - 1, -1, -1):
             self.__backward_pass(backward_roots[i], self.__end, backward_resource_usage, calculated)
 
